@@ -1,59 +1,32 @@
-// A unique name for the cache. Using a version number helps in updating the cache when the app is updated.
-const CACHE_NAME = 'board-game-scorer-v24';
+// Network-first for the app's own files so updates show up right away;
+// the cache is only a fallback when offline. Firebase traffic is not touched.
+const CACHE_NAME = 'game-night-v2';
+const APP_SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'logic.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
-// A list of the essential files the app needs to work offline.
-// We are REMOVING the external Tailwind CSS URL from this list.
-const urlsToCache = [
-  '/', // The root of the site
-  'index.html',
-  'manifest.json',
-];
-
-// 'install' event: This is fired when the service worker is first installed.
 self.addEventListener('install', event => {
-  // We use event.waitUntil to ensure that the service worker doesn't finish installing
-  // until the caching is complete.
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => {
-        console.log('Opened cache');
-        // Add all the specified assets to the cache.
-        return cache.addAll(urlsToCache);
-      })
-  );
+    event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));
 });
 
-// 'fetch' event: This is fired for every request the PWA makes.
-self.addEventListener('fetch', event => {
-  // respondWith() hijacks the request and allows us to provide our own response.
-  event.respondWith(
-    // Check if the request is already in the cache.
-    caches.match(event.request)
-      .then(response => {
-        // If a cached response is found, return it.
-        if (response) {
-          return response;
-        }
-        // If the request is not in the cache, we let the browser fetch it from the network as usual.
-        return fetch(event.request);
-      })
-  );
-});
-
-// 'activate' event: This is fired when the service worker is activated.
-// It's a good place to clean up old, unused caches.
 self.addEventListener('activate', event => {
-  const cacheWhitelist = [CACHE_NAME];
-  event.waitUntil(
-    caches.keys().then(cacheNames => {
-      return Promise.all(
-        cacheNames.map(cacheName => {
-          // If a cache's name is not in our whitelist, we delete it.
-          if (cacheWhitelist.indexOf(cacheName) === -1) {
-            return caches.delete(cacheName);
-          }
-        })
-      );
-    })
-  );
+    event.waitUntil(
+        caches.keys()
+            .then(names => Promise.all(names.filter(n => n !== CACHE_NAME).map(n => caches.delete(n))))
+            .then(() => self.clients.claim())
+    );
+});
+
+self.addEventListener('fetch', event => {
+    const url = new URL(event.request.url);
+    if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+    event.respondWith(
+        fetch(event.request)
+            .then(response => {
+                if (response.ok) {
+                    const copy = response.clone();
+                    caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
+                }
+                return response;
+            })
+            .catch(() => caches.match(event.request, { ignoreSearch: true }).then(r => r || caches.match('index.html')))
+    );
 });

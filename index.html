@@ -1,1258 +1,258 @@
-Of course. That's an excellent step toward making the application more robust and user-friendly. Moving from a general, one-size-fits-all game template to a system where each game is a detailed, editable entity in your database is a fantastic idea. It opens the door for much richer features in the future.
-
-Here is a plan and the updated code to refactor your game management system.
-
-### Refactoring Plan
-
-1.  **UI Overhaul:** The "Manage My Games" modal will be transformed into a complete game editor.
-
-      * The game list within the modal will now include **Edit** and **Duplicate** buttons next to each game, in addition to Delete.
-      * We will use a single form for both adding and editing. When you click "Edit," the form will be populated with that game's data.
-
-2.  **Expanded Data Model:** To make the games "more detailed," we'll add new fields to the game documents in Firestore:
-
-      * `description`: A text area for game summaries or house rules.
-      * `imageUrl`: An optional field for a link to the game's box art, which we can display in the lobby.
-
-3.  **Core Logic for Editing and Duplicating:**
-
-      * A new state variable, `editingGameId`, will track whether you are editing an existing game or adding a new one.
-      * **Editing:** Clicking "Edit" will populate the form. The "Add Game" button will change to "Save Changes" and will update the existing document in Firestore.
-      * **Duplicating:** Clicking "Duplicate" will populate the form with the selected game's data (with "(Copy)" appended to the name) but will clear the `editingGameId`, ensuring that saving it creates a new game instead of overwriting the original.
-
------
-
-### Code Implementation
-
-Here are the required changes to your `index.html` file. I've updated the "Manage Games" modal and the corresponding JavaScript functions to implement this powerful new editing system.
-
-#### **Updated `index.html`**
-
-The following code includes the redesigned modal and the new JavaScript logic for adding, editing, duplicating, and deleting games.
-
-```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Board Game Score Tracker</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Game Night Scores</title>
+    <meta name="description" content="Keep score for your game nights on every phone at once.">
     <link rel="manifest" href="manifest.json">
-    <link rel="apple-touch-icon" href="https://placehold.co/192x192/000000/ffffff?text=BGS">
+    <link rel="icon" href="icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="icon-192.png">
     <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="theme-color" content="#1f2937">
-    <style>
-        body {
-            font-family: 'Inter', sans-serif;
-            background-color: #111827;
-            color: #e5e7eb;
-        }
-        .modal-backdrop {
-            background-color: rgba(0,0,0,0.7);
-        }
-        .loader {
-            border-top-color: #3b82f6;
-            -webkit-animation: spinner 1.5s linear infinite;
-            animation: spinner 1.5s linear infinite;
-        }
-        @-webkit-keyframes spinner {
-            0% { -webkit-transform: rotate(0deg); }
-            100% { -webkit-transform: rotate(360deg); }
-        }
-        @keyframes spinner {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-        }
-        .player-list-item.dragging {
-            opacity: 0.5;
-            background: #4b5563;
-        }
-        .drag-over {
-            border-top: 2px solid #3b82f6;
-        }
-        /* New style for highlighting the active player */
-        .active-player-highlight {
-            box-shadow: 0 0 15px 3px #3b82f6;
-            border-color: #3b82f6;
-        }
-    </style>
+    <meta name="theme-color" content="#0f1220">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
 </head>
-<body class="antialiased">
-    
-    <div id="loading-overlay" class="fixed inset-0 bg-gray-900 bg-opacity-90 flex flex-col items-center justify-center z-50">
-        <div class="loader ease-linear rounded-full border-8 border-t-8 border-gray-200 h-32 w-32 mb-4"></div>
-        <h2 id="loading-message" class="text-center text-white text-xl font-semibold">Connecting...</h2>
-        <p class="w-1/2 text-center text-white mt-2">Getting things ready for your game night.</p>
+<body>
+    <div id="loading" class="loading">
+        <div class="spinner"></div>
+        <p id="loading-message">Connecting…</p>
     </div>
 
-    <div id="app" class="container mx-auto p-4 max-w-4xl">
-        <header class="text-center mb-6">
-            <h1 class="text-4xl font-bold text-white">Board Game Score Tracker</h1>
-            <p class="text-gray-400">Manage your game nights with ease.</p>
-        </header>
+    <header class="appbar">
+        <div class="brand">
+            <span class="brand-mark" aria-hidden="true">🎲</span>
+            <span>Game Night</span>
+        </div>
+        <button id="code-chip" class="code-chip hidden" title="Share invite code"></button>
+    </header>
 
-        <main id="main-content">
-            <div id="setup-screen" class="space-y-6">
+    <main class="container">
+        <!-- Home -->
+        <section id="screen-home" class="screen hidden">
+            <div class="hero">
+                <h1>Keep score together</h1>
+                <p class="muted">Start a game night and let everyone join from their own phone with a 4-digit code.</p>
+            </div>
+
+            <div class="card">
+                <label class="label" for="name-input">Your name</label>
+                <input id="name-input" class="input" type="text" maxlength="24" placeholder="e.g. Captain Chris" autocomplete="nickname">
+            </div>
+
+            <div class="card">
+                <h2 class="card-title">Join a game night</h2>
+                <div class="row">
+                    <input id="join-code-input" class="input code-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0000" autocomplete="off">
+                    <button id="join-btn" class="btn btn-secondary">Join</button>
+                </div>
+            </div>
+
+            <div class="divider"><span>or</span></div>
+
+            <button id="create-btn" class="btn btn-primary btn-lg btn-block">Start a new game night</button>
+        </section>
+
+        <!-- Lobby -->
+        <section id="screen-lobby" class="screen hidden">
+            <div class="card invite">
                 <div>
-                    <h2 class="text-2xl font-semibold mb-3 text-white">Join a Game Night</h2>
-                    <div class="bg-gray-800 p-4 rounded-lg flex items-center gap-4">
-                        <input type="number" id="join-code-input" placeholder="Enter 4-digit code" class="w-full bg-gray-700 border border-gray-600 rounded-md p-2 text-white text-center tracking-widest">
-                        <button id="join-game-btn" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 px-6 rounded-md transition">Join</button>
+                    <p class="eyebrow">Invite code</p>
+                    <p id="lobby-code" class="invite-code"></p>
+                </div>
+                <button id="share-btn" class="btn btn-ghost">Share</button>
+            </div>
+            <div id="lobby-devices" class="chips"></div>
+
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title">Game</h2>
+                    <button class="btn btn-link" data-open="dlg-games">Manage</button>
+                </div>
+                <select id="game-select" class="input"></select>
+                <div id="game-info" class="game-info hidden"></div>
+            </div>
+
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title">Players <span id="player-count" class="muted"></span></h2>
+                    <button id="shuffle-btn" class="btn btn-link" title="Random order">Shuffle</button>
+                </div>
+                <ol id="selected-players" class="player-order"></ol>
+                <p class="hint">The first player starts. Use the arrows to change the order.</p>
+                <div id="available-players" class="chips selectable"></div>
+                <form id="quick-player-form" class="row">
+                    <input id="quick-player-input" class="input" type="text" maxlength="24" placeholder="New player name">
+                    <button class="btn btn-secondary" type="submit">Add</button>
+                </form>
+            </div>
+
+            <button id="start-btn" class="btn btn-primary btn-lg btn-block">Start game</button>
+
+            <nav class="quick-actions">
+                <button class="btn btn-tile" data-open="dlg-session"><span>👑</span>Tonight</button>
+                <button class="btn btn-tile" data-open="dlg-records"><span>🏆</span>Records</button>
+                <button class="btn btn-tile" data-open="dlg-players"><span>👥</span>Players</button>
+                <button class="btn btn-tile" id="leave-btn"><span>🚪</span>Leave</button>
+            </nav>
+        </section>
+
+        <!-- Game -->
+        <section id="screen-game" class="screen hidden">
+            <div class="card game-head">
+                <div class="game-head-top">
+                    <h2 id="game-title"></h2>
+                    <span id="game-timer" class="timer">00:00</span>
+                </div>
+                <div class="stats">
+                    <div><span class="eyebrow">Round</span><strong id="game-round">1</strong></div>
+                    <div><span class="eyebrow" id="game-target-label">Target</span><strong id="game-target"></strong></div>
+                </div>
+            </div>
+
+            <div id="status-banner" class="banner hidden"></div>
+
+            <ul id="scoreboard" class="scoreboard"></ul>
+
+            <div id="turn-panel" class="card turn-panel hidden">
+                <p class="eyebrow">Turn of</p>
+                <h3 id="turn-player" class="turn-player"></h3>
+
+                <div class="tabs" id="entry-tabs">
+                    <button class="tab active" data-tab="manual">Points</button>
+                    <button class="tab" data-tab="calc">Dice calculator</button>
+                </div>
+
+                <div id="tab-manual" class="tab-body">
+                    <div class="points-display">
+                        <button id="sign-btn" class="btn btn-ghost sign" title="Make negative">±</button>
+                        <input id="points-input" class="points-input" type="text" inputmode="numeric" placeholder="0" autocomplete="off">
+                    </div>
+                    <div class="quick-points">
+                        <button class="btn btn-chip" data-add="50">+50</button>
+                        <button class="btn btn-chip" data-add="100">+100</button>
+                        <button class="btn btn-chip" data-add="200">+200</button>
+                        <button class="btn btn-chip" data-add="500">+500</button>
+                        <button class="btn btn-chip" data-add="1000">+1000</button>
+                        <button class="btn btn-chip" id="clear-points">C</button>
+                    </div>
+                    <div class="row">
+                        <button id="bust-btn" class="btn btn-danger">💣 0 points</button>
+                        <button id="submit-points" class="btn btn-primary grow">Add points</button>
                     </div>
                 </div>
 
-                <div class="text-center text-gray-400 font-bold">OR</div>
+                <div id="tab-calc" class="tab-body hidden">
+                    <label class="label" for="card-select">Pirate card</label>
+                    <select id="card-select" class="input"></select>
+                    <div id="dice-grid" class="dice-grid"></div>
+                    <label class="switch"><input type="checkbox" id="skull-island"><span>Skull Island (4+ skulls on the first roll)</span></label>
+                    <div id="calc-result" class="calc-result"></div>
+                    <button id="calc-submit" class="btn btn-primary btn-block">Add</button>
+                </div>
+            </div>
 
+            <div class="row game-actions">
+                <button id="undo-btn" class="btn btn-secondary grow">↶ Undo last</button>
+                <button id="end-game-btn" class="btn btn-ghost grow">End game</button>
+            </div>
+
+            <details class="card history" id="history">
+                <summary>Score sheet</summary>
+                <div class="table-wrap"><table id="history-table"></table></div>
+                <p class="hint">Tap a score to correct it.</p>
+            </details>
+        </section>
+    </main>
+
+    <!-- Dialogs -->
+    <dialog id="dlg-players" class="sheet">
+        <header class="sheet-head"><h3>Players</h3><button class="icon-btn" data-close>✕</button></header>
+        <ul id="player-list" class="list"></ul>
+        <form id="add-player-form" class="row">
+            <input id="add-player-input" class="input" type="text" maxlength="24" placeholder="Player name">
+            <button class="btn btn-primary" type="submit">Add</button>
+        </form>
+    </dialog>
+
+    <dialog id="dlg-games" class="sheet">
+        <header class="sheet-head"><h3 id="game-form-title">Games</h3><button class="icon-btn" data-close>✕</button></header>
+        <ul id="game-list" class="list"></ul>
+        <button id="add-preset-btn" class="btn btn-secondary btn-block hidden">＋ Add “1000 Bommen &amp; Granaten”</button>
+        <form id="game-form" class="stack">
+            <h4 id="game-form-heading">New game</h4>
+            <input id="gf-name" class="input" type="text" maxlength="60" placeholder="Game name" required>
+            <textarea id="gf-description" class="input" rows="2" placeholder="Description or house rules (optional)"></textarea>
+            <input id="gf-image" class="input" type="url" placeholder="Image URL (optional)">
+            <div class="grid-2">
                 <div>
-                    <button id="create-game-night-btn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold py-3 px-4 rounded-lg text-lg transition duration-300 transform hover:scale-105">Create a Game Night</button>
+                    <label class="label" for="gf-condition">Winner</label>
+                    <select id="gf-condition" class="input"></select>
+                </div>
+                <div>
+                    <label class="label" id="gf-score-label" for="gf-score">Target score</label>
+                    <input id="gf-score" class="input" type="number" min="1" required>
                 </div>
             </div>
-
-            <div id="lobby-screen" class="hidden">
-                <div class="bg-gray-800 p-4 rounded-lg mb-6 text-center">
-                    <p class="text-lg text-gray-400">Game Night In Progress</p>
-                    <p class="text-sm uppercase text-indigo-400 font-bold">Invite Code</p>
-                    <p id="lobby-invite-code" class="text-5xl font-mono font-bold tracking-widest"></p>
-                </div>
-                <div class="bg-gray-800 p-4 rounded-lg mb-6">
-                    <h3 class="text-2xl font-bold mb-3">Connected Devices</h3>
-                    <div id="lobby-participant-list" class="grid grid-cols-2 md:grid-cols-4 gap-4">
-                        </div>
-                </div>
-                <div class="space-y-6">
-                     <h2 class="text-2xl font-semibold text-white">Game Setup</h2>
-                     <div class="bg-gray-900 p-4 rounded-lg space-y-4">
-                        <div class="flex gap-4 items-center">
-                            <img id="lobby-game-image" src="" alt="Game Art" class="w-24 h-24 rounded-md object-cover hidden">
-                            <div class="flex-grow">
-                                <h3 class="text-xl font-semibold">1. Select a Game</h3>
-                                <select id="lobby-game-select" class="w-full bg-gray-700 rounded-md p-2 text-white"></select>
-                            </div>
-                        </div>
-                    
-                        <h3 class="text-xl font-semibold">2. Select Players for this Game</h3>
-                        <div class="flex flex-col md:flex-row gap-4">
-                            <div class="w-full md:w-1/2">
-                                <h4 class="font-semibold mb-2 text-gray-300">Add a Player</h4>
-                                <select id="lobby-available-players-select" class="w-full bg-gray-700 border border-gray-600 rounded-md p-2 text-white"></select>
-                            </div>
-                            <div class="w-full md:w-1/2">
-                                <h4 class="font-semibold mb-2 text-gray-300">Selected Players (Drag to Reorder)</h4>
-                                <div id="lobby-selected-players" class="space-y-2 max-h-48 overflow-y-auto p-2 bg-gray-800 rounded-md border border-gray-700"></div>
-                            </div>
-                        </div>
-                     </div>
-                    <button id="lobby-start-game-btn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 text-lg rounded-md disabled:bg-gray-500 disabled:cursor-not-allowed">Start Game</button>
-                </div>
-                <div class="mt-6 border-t border-gray-700 pt-6">
-                    <h3 class="text-xl font-semibold mb-3 text-center">Session Options</h3>
-                    <div class="flex flex-wrap justify-center gap-4">
-                        <button class="open-manage-players-modal w-full sm:w-auto bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-md transition duration-300">Manage My Players</button>
-                        <button class="open-manage-games-modal w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-md transition duration-300">Manage My Games</button>
-                        <button id="view-leaderboard-btn" class="w-full sm:w-auto bg-gray-600 hover:bg-gray-700 text-white font-bold py-2 px-4 rounded-md">King of the Session</button>
-                        <button id="view-high-scores-btn" class="w-full sm:w-auto bg-amber-500 hover:bg-amber-600 text-white font-bold py-2 px-4 rounded-md">Global High Scores</button>
-                        <button id="leave-session-btn" class="w-full sm:w-auto bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-md">Leave Game Night</button>
-                    </div>
-                </div>
+            <div id="gf-end-wrap">
+                <label class="label" for="gf-end">When the target is reached</label>
+                <select id="gf-end" class="input"></select>
             </div>
-
-            <div id="game-screen" class="hidden">
-                <div class="bg-gray-800 p-4 rounded-lg mb-4">
-                     <div class="flex justify-between items-start mb-3">
-                        <h2 id="game-title-display" class="text-3xl font-bold"></h2>
-                        <div class="text-center bg-indigo-600 p-2 rounded-lg">
-                            <p class="text-xs uppercase font-bold text-indigo-200">Invite Code</p>
-                            <p id="game-code-display" class="text-2xl font-bold font-mono"></p>
-                        </div>
-                    </div>
-                    <div class="flex justify-around items-center text-center border-t border-gray-700 pt-3">
-                        <div><p id="target-score-label" class="text-sm uppercase text-gray-400">Target Score</p><p id="target-score-display" class="text-2xl font-bold text-amber-400"></p></div>
-                        <div><p class="text-sm uppercase text-gray-400">Current Round</p><p id="round-counter" class="text-2xl font-bold">1</p></div>
-                        <div><p class="text-sm uppercase text-gray-400">Time Elapsed</p><p id="timer" class="text-2xl font-bold font-mono">00:00:00</p></div>
-                    </div>
-                </div>
-                <div id="scoreboard" class="space-y-3"></div>
-                <div id="game-controls" class="mt-6 flex flex-col sm:flex-row gap-3">
-                    <button id="end-round-btn" class="w-full sm:w-1/2 bg-yellow-500 hover:bg-yellow-600 text-black font-bold py-2 px-4 rounded-md transition duration-300">End Current Round</button>
-                    <button id="end-game-early-btn" class="w-full sm:w-1/2 bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-md transition duration-300">End Game Early</button>
-                </div>
+            <label class="switch"><input type="checkbox" id="gf-floor"><span>Scores can't go below 0</span></label>
+            <label class="switch"><input type="checkbox" id="gf-bommen"><span>Use the 1000 Bommen &amp; Granaten dice calculator</span></label>
+            <div class="row">
+                <button id="gf-cancel" type="button" class="btn btn-ghost">Clear</button>
+                <button id="gf-save" type="submit" class="btn btn-primary grow">Add game</button>
             </div>
-        </main>
+        </form>
+    </dialog>
 
-        <div id="high-scores-modal" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-4 z-50">
-            <div class="bg-gray-800 w-full max-w-2xl rounded-lg shadow-xl p-6">
-                <div class="flex justify-between items-center mb-4">
-                    <h3 class="text-2xl font-bold text-white">🏆 Global High Scores</h3>
-                    <button id="close-high-scores-modal-btn" class="text-gray-400 hover:text-white">&times;</button>
-                </div>
-                <div class="mb-4">
-                    <label for="high-scores-game-select" class="block text-sm font-medium text-gray-300 mb-1">Select a Game</label>
-                    <select id="high-scores-game-select" class="w-full bg-gray-700 border border-gray-600 rounded-md p-2 text-white"></select>
-                </div>
-                <div id="high-scores-content" class="space-y-3 max-h-96 overflow-y-auto">
-                    </div>
+    <dialog id="dlg-session" class="sheet">
+        <header class="sheet-head"><h3>Tonight</h3><button class="icon-btn" data-close>✕</button></header>
+        <div id="session-content"></div>
+    </dialog>
+
+    <dialog id="dlg-records" class="sheet">
+        <header class="sheet-head"><h3>Records</h3><button class="icon-btn" data-close>✕</button></header>
+        <select id="records-game-select" class="input"></select>
+        <div id="records-content" class="stack"></div>
+    </dialog>
+
+    <dialog id="dlg-end" class="sheet">
+        <div class="end">
+            <div class="trophy">🏆</div>
+            <h3 id="end-title"></h3>
+            <ol id="end-scores" class="end-scores"></ol>
+            <button id="end-save" class="btn btn-primary btn-lg btn-block">Save result &amp; back to lobby</button>
+            <div class="row">
+                <button id="end-undo" class="btn btn-secondary grow">↶ Undo / continue</button>
+                <button id="end-discard" class="btn btn-ghost grow">Discard game</button>
             </div>
         </div>
+    </dialog>
 
-        <div id="manage-games-modal" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-4">
-             <div class="bg-gray-800 w-full max-w-2xl rounded-lg shadow-xl p-6 flex flex-col md:flex-row gap-6">
-                <div class="w-full md:w-1/2">
-                    <h3 class="text-2xl font-bold mb-4 text-white">My Games</h3>
-                    <div id="game-list" class="space-y-2 mb-4 max-h-96 overflow-y-auto"></div>
-                </div>
+    <dialog id="dlg-edit" class="sheet small">
+        <header class="sheet-head"><h3 id="edit-title">Correct score</h3><button class="icon-btn" data-close>✕</button></header>
+        <form id="edit-form" class="stack">
+            <input id="edit-input" class="input points-input" type="text" inputmode="numeric" autocomplete="off">
+            <button class="btn btn-primary btn-block" type="submit">Save</button>
+        </form>
+    </dialog>
 
-                <div class="w-full md:w-1/2 border-t md:border-t-0 md:border-l border-gray-700 pt-6 md:pt-0 md:pl-6">
-                    <h3 id="game-form-title" class="text-2xl font-bold mb-4 text-white">Add a New Game</h3>
-                    <div class="space-y-4">
-                        <input type="text" id="game-name-input" placeholder="Game Name" class="w-full bg-gray-700 border border-gray-600 rounded-md p-2 text-white">
-                        <textarea id="game-description-input" placeholder="Description or house rules..." class="w-full bg-gray-700 border border-gray-600 rounded-md p-2 text-white h-24"></textarea>
-                        <input type="text" id="game-image-url-input" placeholder="Image URL (optional)" class="w-full bg-gray-700 border border-gray-600 rounded-md p-2 text-white">
-                        <div>
-                            <label id="score-input-label" for="game-score-input" class="block text-sm font-medium text-gray-300 mb-1">Winning Score</label>
-                            <input type="number" id="game-score-input" class="w-full bg-gray-700 border border-gray-600 rounded-md p-2 text-white">
-                        </div>
-                        <select id="game-condition-select" class="w-full bg-gray-700 border border-gray-600 rounded-md p-2 text-white">
-                            <option value="highest">Highest Score Wins</option>
-                            <option value="lowest">Lowest Score Wins</option>
-                            <option value="bestOf">Best of (Tickets)</option>
-                        </select>
-                        <div class="flex items-center"><input type="checkbox" id="final-round-mode-checkbox" class="h-4 w-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:ring-blue-500"><label for="final-round-mode-checkbox" class="ml-2 text-white">Final Round Mode</label></div>
-                    </div>
-                    <div class="mt-6 flex justify-between">
-                        <button id="save-game-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-md">Add Game</button>
-                        <button id="clear-game-form-btn" class="bg-gray-600 hover:bg-gray-700 text-white font-bold py-2 px-4 rounded-md">Clear</button>
-                    </div>
-                     <div class="mt-4 text-right">
-                         <button id="close-games-modal-btn" class="text-gray-400 hover:text-white">Close</button>
-                    </div>
-                </div>
-            </div>
+    <dialog id="dlg-confirm" class="sheet small">
+        <p id="confirm-text"></p>
+        <div class="row">
+            <button id="confirm-no" class="btn btn-ghost grow">Cancel</button>
+            <button id="confirm-yes" class="btn btn-danger grow">OK</button>
         </div>
+    </dialog>
 
-        <div id="manage-players-modal" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-4">
-            <div class="bg-gray-800 w-full max-w-md rounded-lg shadow-xl p-6">
-                 <h3 class="text-2xl font-bold mb-4 text-white">Manage My Players</h3>
-                 <div id="player-list" class="space-y-2 mb-4 max-h-60 overflow-y-auto"></div>
-                 <div class="flex gap-2"><input type="text" id="player-name-input" placeholder="Player Name" class="flex-grow bg-gray-700 border border-gray-600 rounded-md p-2 text-white"><button id="add-player-btn" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-md">Add</button></div>
-                 <div class="mt-6 text-right"><button id="close-players-modal-btn" class="bg-gray-600 hover:bg-gray-700 text-white font-bold py-2 px-4 rounded-md">Close</button></div>
-            </div>
-        </div>
-        <div id="leaderboard-modal" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-4">
-            <div class="bg-gray-800 w-full max-w-lg rounded-lg shadow-xl p-6">
-                <h3 class="text-2xl font-bold mb-4 text-white">King of the Session</h3>
-                <div id="session-leaderboard-content" class="max-h-96 overflow-y-auto"></div>
-                <div class="mt-6 flex justify-between items-center"><button id="new-session-btn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-md">New Session</button><button id="close-leaderboard-modal-btn" class="bg-gray-600 hover:bg-gray-700 text-white font-bold py-2 px-4 rounded-md">Close</button></div>
-            </div>
-        </div>
-        <div id="end-game-modal" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-4">
-            <div class="bg-gray-800 w-full max-w-md rounded-lg shadow-xl p-6 text-center">
-                <h3 id="end-game-title" class="text-3xl font-bold mb-4 text-white">Game Over!</h3><div id="final-scores" class="space-y-2 mb-6"></div>
-                <button id="return-to-lobby-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-6 rounded-md">Back to Lobby</button>
-            </div>
-        </div>
-        <div id="enter-name-modal" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-4">
-            <div class="bg-gray-800 w-full max-w-md rounded-lg shadow-xl p-6">
-                <h3 class="text-2xl font-bold mb-4 text-white">Enter Your Name for this Session</h3>
-                <input type="text" id="session-name-input" placeholder="e.g., Captain Chris" class="w-full bg-gray-700 border border-gray-600 rounded-md p-2 text-white mb-4">
-                <button id="confirm-name-btn" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-md">Confirm Name</button>
-            </div>
-        </div>
-    </div>
-    <div id="notification" class="fixed bottom-5 right-5 bg-red-600 text-white py-3 px-5 rounded-lg shadow-lg opacity-0 transition-opacity duration-500 z-50"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getFirestore, collection, doc, addDoc, getDoc, deleteDoc, onSnapshot, updateDoc, increment, setDoc, arrayUnion, arrayRemove, writeBatch, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        
-        // --- Firebase Configuration ---
-        const firebaseConfig = {
-            apiKey: "AIzaSyDlB0PII1L5M8ojUXXsQ5kkJB8jUACkyK0",
-            authDomain: "gametracker-45957.firebaseapp.com",
-            projectId: "gametracker-45957",
-            storageBucket: "gametracker-45957.appspot.com",
-            messagingSenderId: "960845458759",
-            appId: "1:960845458759:web:9b0e89be74d09910337062"
-        };
-
-        const appId = 'gametracker-45957';
-        const app = initializeApp(firebaseConfig);
-        const db = getFirestore(app);
-        const auth = getAuth(app);
-        setLogLevel('debug');
-
-        let userId;
-        let unsubscribeSession = null; 
-
-        // DOM Elements
-        const loadingOverlay = document.getElementById('loading-overlay');
-        const loadingMessage = document.getElementById('loading-message');
-        const notification = document.getElementById('notification');
-        const setupScreen = document.getElementById('setup-screen');
-        const lobbyScreen = document.getElementById('lobby-screen');
-        const gameScreen = document.getElementById('game-screen');
-        const gameControls = document.getElementById('game-controls');
-        const createGameNightBtn = document.getElementById('create-game-night-btn');
-        const joinGameBtn = document.getElementById('join-game-btn');
-        const joinCodeInput = document.getElementById('join-code-input');
-        const lobbyInviteCode = document.getElementById('lobby-invite-code');
-        const lobbyParticipantList = document.getElementById('lobby-participant-list');
-        const lobbyGameSelect = document.getElementById('lobby-game-select');
-        const lobbyGameImage = document.getElementById('lobby-game-image');
-        const lobbyAvailablePlayersSelect = document.getElementById('lobby-available-players-select');
-        const lobbySelectedPlayers = document.getElementById('lobby-selected-players');
-        const lobbyStartGameBtn = document.getElementById('lobby-start-game-btn');
-        const leaveSessionBtn = document.getElementById('leave-session-btn');
-        const manageGamesModal = document.getElementById('manage-games-modal');
-        const managePlayersModal = document.getElementById('manage-players-modal');
-        const leaderboardModal = document.getElementById('leaderboard-modal');
-        const endGameModal = document.getElementById('end-game-modal');
-        const enterNameModal = document.getElementById('enter-name-modal');
-        const sessionNameInput = document.getElementById('session-name-input');
-        const confirmNameBtn = document.getElementById('confirm-name-btn');
-        const closeGamesModalBtn = document.getElementById('close-games-modal-btn');
-        const closePlayersModalBtn = document.getElementById('close-players-modal-btn');
-        const viewLeaderboardBtn = document.getElementById('view-leaderboard-btn');
-        const closeLeaderboardModalBtn = document.getElementById('close-leaderboard-modal-btn');
-        const newSessionBtn = document.getElementById('new-session-btn');
-        const gameList = document.getElementById('game-list');
-        const saveGameBtn = document.getElementById('save-game-btn');
-        const clearGameFormBtn = document.getElementById('clear-game-form-btn');
-        const gameFormTitle = document.getElementById('game-form-title');
-        const gameNameInput = document.getElementById('game-name-input');
-        const gameDescriptionInput = document.getElementById('game-description-input');
-        const gameImageUrlInput = document.getElementById('game-image-url-input');
-        const gameScoreInput = document.getElementById('game-score-input');
-        const scoreInputLabel = document.getElementById('score-input-label');
-        const gameConditionSelect = document.getElementById('game-condition-select');
-        const finalRoundModeCheckbox = document.getElementById('final-round-mode-checkbox');
-        const playerList = document.getElementById('player-list');
-        const addPlayerBtn = document.getElementById('add-player-btn');
-        const playerNameInput = document.getElementById('player-name-input');
-        const endRoundBtn = document.getElementById('end-round-btn');
-        const endGameEarlyBtn = document.getElementById('end-game-early-btn');
-        const returnToLobbyBtn = document.getElementById('return-to-lobby-btn');
-        const roundCounter = document.getElementById('round-counter');
-        const timerDisplay = document.getElementById('timer');
-        const targetScoreDisplay = document.getElementById('target-score-display');
-        const targetScoreLabel = document.getElementById('target-score-label');
-        const gameTitleDisplay = document.getElementById('game-title-display');
-        const gameCodeDisplay = document.getElementById('game-code-display');
-        const finalScores = document.getElementById('final-scores');
-        const endGameTitle = document.getElementById('end-game-title');
-        const sessionLeaderboardContent = document.getElementById('session-leaderboard-content');
-        
-        // New DOM elements for high scores
-        const highScoresModal = document.getElementById('high-scores-modal');
-        const viewHighScoresBtn = document.getElementById('view-high-scores-btn');
-        const closeHighScoresModalBtn = document.getElementById('close-high-scores-modal-btn');
-        const highScoresGameSelect = document.getElementById('high-scores-game-select');
-        const highScoresContent = document.getElementById('high-scores-content');
-
-
-        // App State
-        let state = {
-            games: [], players: [],
-            currentGame: null, gameState: null, 
-            timerInterval: null, startTime: null,
-            sessionStats: { totalWins: {}, gameWins: {} },
-            currentSession: null,
-            endGameTimeout: null, 
-        };
-        
-        // NEW: State for tracking which game is being edited
-        let editingGameId = null;
-        
-        let gamesCollection, playersCollection, sessionsCollection, gameStatsCollection;
-        let authReady = false;
-
-        // --- Authentication ---
-        const connectionTimeout = setTimeout(() => {
-            if (!authReady) {
-                loadingMessage.textContent = "Connection Failed";
-                document.querySelector('#loading-overlay .loader').classList.add('hidden');
-                showNotification("Could not connect. Please check your network and refresh.", true, 10000);
-            }
-        }, 10000); 
-
-        onAuthStateChanged(auth, async (user) => {
-            if (user) {
-                if (!authReady) {
-                    authReady = true;
-                    clearTimeout(connectionTimeout);
-                    userId = user.uid;
-                    initApp();
-                }
-            } else {
-                try {
-                    await signInAnonymously(auth);
-                } catch (error) {
-                    console.error("Anonymous sign-in failed:", error);
-                    clearTimeout(connectionTimeout);
-                    loadingOverlay.classList.add('hidden');
-                    showNotification("Could not connect to the database. Some features might be unavailable.", true);
-                }
-            }
-        });
-
-        // --- Initialization ---
-        function initApp() {
-            if (!userId) {
-                showNotification("Authentication failed. Cannot load data.", true);
-                loadingOverlay.classList.add('hidden');
-                return;
-            }
-            try {
-                gamesCollection = collection(db, `artifacts/${appId}/public/data/games`);
-                playersCollection = collection(db, `artifacts/${appId}/public/data/players`);
-                sessionsCollection = collection(db, `artifacts/${appId}/public/data/sessions`);
-                gameStatsCollection = collection(db, `artifacts/${appId}/public/data/gameStats`);
-                setupEventListeners();
-                loadInitialData();
-                loadingOverlay.classList.add('hidden');
-            } catch (error) {
-                console.error("Initialization failed: ", error);
-                loadingOverlay.classList.add('hidden');
-                showNotification("An error occurred loading the app.", true);
-            }
-        }
-
-        async function loadInitialData() {
-            onSnapshot(gamesCollection, (snapshot) => {
-                state.games = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-                renderGameList();
-                populateHighScoresGameSelect();
-                if (state.currentSession) renderLobbyGameSelect();
-            }, (error) => { console.error("Error loading games:", error); showNotification("Could not load games.", true); });
-
-            onSnapshot(playersCollection, (snapshot) => {
-                state.players = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-                renderPlayerList();
-                 if (state.currentSession) {
-                    renderLobbyPlayerSelection();
-                }
-            }, (error) => { console.error("Error loading players:", error); showNotification("Could not load players.", true); });
-        }
-        
-        function setupEventListeners() {
-            document.querySelectorAll('.open-manage-games-modal').forEach(btn => btn.addEventListener('click', () => { clearGameForm(); manageGamesModal.classList.remove('hidden'); }));
-            document.querySelectorAll('.open-manage-players-modal').forEach(btn => btn.addEventListener('click', () => managePlayersModal.classList.remove('hidden')));
-            closeGamesModalBtn.addEventListener('click', () => manageGamesModal.classList.add('hidden'));
-            saveGameBtn.addEventListener('click', saveGame);
-            clearGameFormBtn.addEventListener('click', clearGameForm);
-            closePlayersModalBtn.addEventListener('click', () => managePlayersModal.classList.add('hidden'));
-            addPlayerBtn.addEventListener('click', () => addPlayer());
-            viewLeaderboardBtn.addEventListener('click', () => { renderSessionLeaderboard(); leaderboardModal.classList.remove('hidden'); });
-            closeLeaderboardModalBtn.addEventListener('click', () => leaderboardModal.classList.add('hidden'));
-            newSessionBtn.addEventListener('click', startNewSession);
-            createGameNightBtn.addEventListener('click', () => promptForName(true));
-            joinGameBtn.addEventListener('click', () => promptForName(false));
-            leaveSessionBtn.addEventListener('click', leaveSession);
-            lobbyStartGameBtn.addEventListener('click', startGame);
-            endRoundBtn.addEventListener('click', endRound);
-            endGameEarlyBtn.addEventListener('click', () => updateSession({ "currentGame.isFinished": true }));
-            returnToLobbyBtn.addEventListener('click', () => {
-                 if(state.endGameTimeout) clearTimeout(state.endGameTimeout);
-                 updateSession({ currentGame: null });
-            });
-            lobbyGameSelect.addEventListener('change', (e) => {
-                const gameId = e.target.value;
-                updateSession({ selectedGameId: gameId });
-                // NEW: Update lobby game image on selection change
-                const game = state.games.find(g => g.id === gameId);
-                if (game && game.imageUrl) {
-                    lobbyGameImage.src = game.imageUrl;
-                    lobbyGameImage.classList.remove('hidden');
-                } else {
-                    lobbyGameImage.classList.add('hidden');
-                }
-            });
-            lobbyAvailablePlayersSelect.addEventListener('change', (e) => {
-                const playerId = e.target.value;
-                if(playerId) {
-                    updateSession({ lobbySelectedPlayerIds: arrayUnion(playerId) });
-                    e.target.value = "";
-                }
-            });
-            // Touch and Mouse Drag Events
-            lobbySelectedPlayers.addEventListener('dragstart', handleDragStart);
-            lobbySelectedPlayers.addEventListener('dragend', handleDragEnd);
-            lobbySelectedPlayers.addEventListener('dragover', handleDragOver);
-            lobbySelectedPlayers.addEventListener('drop', handleDrop);
-            lobbySelectedPlayers.addEventListener('touchstart', handleTouchStart, { passive: false });
-            lobbySelectedPlayers.addEventListener('touchmove', handleTouchMove, { passive: false });
-            lobbySelectedPlayers.addEventListener('touchend', handleTouchEnd);
-            gameConditionSelect.addEventListener('change', (e) => {
-                scoreInputLabel.textContent = e.target.value === 'bestOf' ? "Number of Tickets" : "Winning Score";
-            });
-            
-            // New event listeners for high scores modal
-            viewHighScoresBtn.addEventListener('click', () => highScoresModal.classList.remove('hidden'));
-            closeHighScoresModalBtn.addEventListener('click', () => highScoresModal.classList.add('hidden'));
-            highScoresGameSelect.addEventListener('change', (e) => renderHighScores(e.target.value));
-
-        }
-        
-        // MODIFIED: renderLobbyGameSelect to handle image display
-        function renderLobbyGameSelect() {
-            lobbyGameSelect.innerHTML = '<option value="">-- Select a Game to Play --</option>';
-            const gamesToShow = state.games;
-            gamesToShow.forEach(game => {
-                const option = document.createElement('option');
-                option.value = game.id;
-                option.textContent = game.name;
-                lobbyGameSelect.appendChild(option);
-            });
-            if (state.currentSession) {
-                const gameId = state.currentSession.selectedGameId || "";
-                lobbyGameSelect.value = gameId;
-                const game = state.games.find(g => g.id === gameId);
-                if (game && game.imageUrl) {
-                    lobbyGameImage.src = game.imageUrl;
-                    lobbyGameImage.classList.remove('hidden');
-                } else {
-                    lobbyGameImage.classList.add('hidden');
-                }
-            }
-        }
-        
-        // MODIFIED: renderGameList to include Edit and Duplicate buttons
-        function renderGameList() {
-            gameList.innerHTML = '';
-            if (state.games.length === 0) {
-                gameList.innerHTML = `<p class="text-gray-400 text-center">No games added yet. Add one using the form!</p>`;
-            } else {
-                state.games.forEach(game => {
-                    const div = document.createElement('div');
-                    div.className = 'bg-gray-700 p-2 rounded-md flex items-center justify-between';
-                    div.innerHTML = `
-                        <span class="font-semibold truncate pr-2">${game.name}</span>
-                        <div class="flex-shrink-0 flex gap-1">
-                            <button data-id="${game.id}" class="edit-game-btn bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 rounded">Edit</button>
-                            <button data-id="${game.id}" class="duplicate-game-btn bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold py-1 px-2 rounded">Dup</button>
-                            <button data-id="${game.id}" class="delete-game-btn bg-red-600 hover:bg-red-700 text-white text-xs font-bold py-1 px-2 rounded">Del</button>
-                        </div>
-                    `;
-                    gameList.appendChild(div);
-                });
-            }
-            document.querySelectorAll('.delete-game-btn').forEach(btn => btn.addEventListener('click', (e) => deleteGame(e.target.dataset.id)));
-            document.querySelectorAll('.edit-game-btn').forEach(btn => btn.addEventListener('click', (e) => editGame(e.target.dataset.id)));
-            document.querySelectorAll('.duplicate-game-btn').forEach(btn => btn.addEventListener('click', (e) => duplicateGame(e.target.dataset.id)));
-        }
-
-        function renderPlayerList() {
-            playerList.innerHTML = '';
-            if (state.players.length === 0) playerList.innerHTML = `<p class="text-gray-400">No players added yet.</p>`;
-            else state.players.forEach(player => {
-                const div = document.createElement('div');
-                div.className = 'flex justify-between items-center bg-gray-700 p-2 rounded-md';
-                div.innerHTML = `<span>${player.name}</span><button data-id="${player.id}" class="delete-player-btn bg-red-600 hover:bg-red-700 text-white text-xs font-bold py-1 px-2 rounded">Delete</button>`;
-                playerList.appendChild(div);
-            });
-            document.querySelectorAll('.delete-player-btn').forEach(btn => btn.addEventListener('click', (e) => deletePlayer(e.target.dataset.id)));
-        }
-
-        function renderLobby() {
-            if (!state.currentSession) return;
-            lobbyInviteCode.textContent = state.currentSession.id;
-            
-            lobbyParticipantList.innerHTML = '';
-            state.currentSession.participants.forEach(p => {
-                const div = document.createElement('div');
-                div.className = 'bg-gray-700 p-3 rounded-md text-center';
-                div.innerHTML = `<p class="font-semibold truncate">${p.name || p.userId.substring(0,8)}</p>`;
-                lobbyParticipantList.appendChild(div);
-            });
-            renderLobbyPlayerSelection();
-            renderLobbyGameSelect();
-        }
-
-        function renderLobbyPlayerSelection() {
-            const selectedIds = state.currentSession?.lobbySelectedPlayerIds || [];
-            const available = state.players.filter(p => !selectedIds.includes(p.id));
-            lobbyAvailablePlayersSelect.innerHTML = '<option value="">-- Add a Player --</option>';
-            available.forEach(p => {
-                const option = document.createElement('option');
-                option.value = p.id;
-                option.textContent = p.name;
-                lobbyAvailablePlayersSelect.appendChild(option);
-            });
-
-            lobbySelectedPlayers.innerHTML = '';
-            selectedIds.forEach(id => {
-                const player = state.players.find(p => p.id === id);
-                if (player) {
-                    const div = createPlayerListItem(player, true);
-                    div.onclick = () => { updateSession({ lobbySelectedPlayerIds: arrayRemove(id) }); };
-                    lobbySelectedPlayers.appendChild(div);
-                }
-            });
-        }
-        
-        function createPlayerListItem(player, isSelected) {
-            const div = document.createElement('div');
-            div.dataset.id = player.id;
-            div.className = 'player-list-item p-2 rounded-md cursor-pointer transition-all flex items-center justify-between';
-            if (isSelected) {
-                div.classList.add('bg-blue-600', 'hover:bg-blue-700', 'text-white');
-                div.draggable = true;
-                div.innerHTML = `<span>${player.name}</span> <span class="text-gray-300">☰</span>`;
-            } else {
-                div.classList.add('bg-gray-700', 'hover:bg-gray-600');
-                div.textContent = player.name;
-            }
-            return div;
-        }
-
-        function updateUIBasedOnState(sessionData) {
-            state.currentSession = sessionData;
-            if (sessionData.currentGame) {
-                setupScreen.classList.add('hidden');
-                lobbyScreen.classList.add('hidden');
-                gameScreen.classList.remove('hidden');
-                renderGameState(sessionData.currentGame);
-            } else {
-                setupScreen.classList.add('hidden');
-                gameScreen.classList.add('hidden');
-                endGameModal.classList.add('hidden');
-                lobbyScreen.classList.remove('hidden');
-                renderLobby();
-            }
-        }
-        
-        function renderGameState(gameState) {
-            state.gameState = gameState;
-            const gameInfo = gameState;
-            if (!gameInfo || !gameInfo.name) { showNotification("Game data is incomplete!"); leaveSession(); return; }
-            state.currentGame = gameInfo; 
-            targetScoreLabel.textContent = gameInfo.condition === 'bestOf' ? "Total Tickets" : "Target Score";
-            targetScoreDisplay.textContent = `${gameInfo.winningScore} ${gameInfo.condition === 'bestOf' ? 'Tickets' : 'pts'}`;
-            gameTitleDisplay.textContent = gameInfo.name;
-            roundCounter.textContent = gameState.round;
-            gameCodeDisplay.textContent = state.currentSession.id;
-            if (!state.timerInterval && gameState.startTime) {
-                state.startTime = gameState.startTime;
-                startTimer();
-            }
-            renderScoreboard();
-            if (gameState.isFinished) {
-                triggerEndGame("Game Over");
-            }
-        }
-
-        function renderScoreboard() {
-            if (!state.gameState || !Array.isArray(state.gameState.players)) return;
-            gameControls.classList.toggle('hidden', state.currentGame.condition === 'bestOf');
-            scoreboard.innerHTML = '';
-            state.gameState.players.forEach(player => {
-                const playerInfo = state.players.find(p => p.id === player.id);
-                if (!playerInfo) return;
-                const div = document.createElement('div');
-                const isActivePlayer = player.id === state.gameState.activePlayerId;
-                // Add highlight class if player is active
-                div.className = `p-4 rounded-lg flex items-center justify-between bg-gray-800 shadow-md transition-all duration-300 ${isActivePlayer ? 'active-player-highlight' : ''}`;
-                
-                const mainScoreLabel = state.currentGame.condition === 'bestOf' ? 'Tickets' : 'Score';
-                let controlsHTML = '';
-
-                // Only show controls for the active player
-                if (isActivePlayer && state.currentGame.condition !== 'bestOf') {
-                    controlsHTML = `<input type="number" data-id="${player.id}" class="score-input w-20 text-center bg-gray-700 border border-gray-600 rounded-md p-2 text-white" placeholder="Round Pts"><button data-id="${player.id}" class="add-score-btn bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-3 rounded-md text-lg">+</button><button data-id="${player.id}" class="zero-score-btn bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-3 rounded-md">0</button>`;
-                } else if (isActivePlayer && state.currentGame.condition === 'bestOf') {
-                     controlsHTML = `<button data-id="${player.id}" class="won-round-btn bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-md">Declare Winner</button>`;
-                }
-
-                // Add symbol for active player
-                const playerNameDisplay = `${isActivePlayer ? '➡️ ' : ''}${playerInfo.name}`;
-                
-                div.innerHTML = `<div><p class="text-xl font-semibold">${playerNameDisplay}</p><p class="text-3xl font-bold">${player.score} <span class="text-base font-normal">${mainScoreLabel}</span></p></div><div class="flex items-center gap-2">${controlsHTML}</div>`;
-                scoreboard.appendChild(div);
-            });
-            document.querySelectorAll('.add-score-btn').forEach(btn => btn.addEventListener('click', (e) => { const playerId = e.target.dataset.id; const input = document.querySelector(`.score-input[data-id="${playerId}"]`); if (input.value !== '') { addScore(playerId, parseInt(input.value, 10)); input.value = ''; } }));
-            document.querySelectorAll('.zero-score-btn').forEach(btn => btn.addEventListener('click', (e) => addScore(e.target.dataset.id, 0)));
-            document.querySelectorAll('.won-round-btn').forEach(btn => btn.addEventListener('click', (e) => awardTicket(e.target.dataset.id)));
-        }
-
-        function renderSessionLeaderboard() {
-            sessionLeaderboardContent.innerHTML = '';
-            
-            const kingOfTheHillBanner = document.createElement('div');
-            kingOfTheHillBanner.className = 'p-4 bg-gradient-to-br from-amber-400 to-yellow-500 text-black rounded-lg mb-6 text-center shadow-lg';
-            const sessionTotalWins = Object.entries(state.sessionStats.totalWins);
-
-            if (sessionTotalWins.length > 0) {
-                sessionTotalWins.sort(([, a], [, b]) => b - a);
-                const topWins = sessionTotalWins[0][1];
-                const kings = sessionTotalWins.filter(([, wins]) => wins === topWins);
-                const kingNames = kings.map(([playerId,]) => state.players.find(p => p.id === playerId)?.name || 'Unknown').join(' & ');
-                kingOfTheHillBanner.innerHTML = `<h4 class="text-sm uppercase font-bold tracking-widest">King of the Session</h4><p class="text-4xl font-extrabold text-white text-shadow-md">${kingNames} 👑</p><p class="text-lg font-semibold">${topWins} Total Wins</p>`;
-            } else {
-                kingOfTheHillBanner.innerHTML = `<h4 class="text-sm uppercase font-bold tracking-wider">King of the Session</h4><p class="text-2xl font-bold">The Throne is Empty!</p><p class="text-sm">Play a game to crown a winner.</p>`;
-            }
-            sessionLeaderboardContent.appendChild(kingOfTheHillBanner);
-
-            const gameKingsList = document.createElement('div');
-            gameKingsList.className = 'space-y-4';
-            const sessionGameWins = Object.entries(state.sessionStats.gameWins);
-
-            if (sessionGameWins.length === 0) {
-                 gameKingsList.innerHTML = `<p class="text-center text-gray-400">No specific game champions yet.</p>`;
-            } else {
-                const subheader = document.createElement('h5');
-                subheader.className = 'text-lg font-bold text-center text-gray-300 border-b border-gray-600 pb-2 mb-4';
-                subheader.textContent = 'Game Championships';
-                gameKingsList.appendChild(subheader);
-                sessionGameWins.forEach(([gameId, playerWins]) => {
-                    const game = state.games.find(g => g.id === gameId);
-                    const winCounts = Object.entries(playerWins).sort(([, a], [, b]) => b - a);
-                    if (winCounts.length > 0) {
-                        const topWins = winCounts[0][1];
-                        const gameKings = winCounts.filter(([, wins]) => wins === topWins);
-                        const kingNames = gameKings.map(([playerId,]) => state.players.find(p => p.id === playerId)?.name || 'Unknown').join(' & ');
-                        const gameKingItem = document.createElement('div');
-                        gameKingItem.className = 'p-3 bg-gradient-to-br from-gray-500 to-gray-600 text-white rounded-lg shadow-md flex justify-between items-center';
-                        gameKingItem.innerHTML = `<div><p class="text-sm uppercase font-semibold text-gray-300">Champion of ${game.name}</p><p class="font-bold text-xl">${kingNames}</p></div><p class="font-bold text-2xl">${topWins} Wins</p>`;
-                        gameKingsList.appendChild(gameKingItem);
-                    }
-                });
-            }
-            sessionLeaderboardContent.appendChild(gameKingsList);
-        }
-        
-        function promptForName(isCreating) {
-            enterNameModal.classList.remove('hidden');
-            confirmNameBtn.onclick = () => {
-                const name = sessionNameInput.value.trim();
-                if (!name) {
-                    showNotification("Please enter a name.", true);
-                    return;
-                }
-                enterNameModal.classList.add('hidden');
-                if(isCreating) createGameNight(name);
-                else joinGameSession(name);
-            };
-        }
-
-        async function createGameNight(hostName) {
-            let newCode;
-            let codeExists = true;
-            while(codeExists) {
-                newCode = Math.floor(1000 + Math.random() * 9000).toString();
-                const docSnap = await getDoc(doc(sessionsCollection, newCode));
-                codeExists = docSnap.exists();
-            }
-            await setDoc(doc(sessionsCollection, newCode), {
-                participants: [{userId, name: hostName}],
-                currentGame: null,
-                createdAt: Date.now(),
-                selectedGameId: null,
-                lobbySelectedPlayerIds: [],
-            });
-            subscribeToSession(newCode);
-        }
-
-        async function joinGameSession(playerName) {
-            const code = joinCodeInput.value;
-            if (code.length !== 4) { showNotification("Code must be 4 digits.", true); return; }
-            const sessionRef = doc(sessionsCollection, code);
-            const docSnap = await getDoc(sessionRef);
-
-            if (docSnap.exists()) {
-                await updateDoc(sessionRef, { participants: arrayUnion({userId, name: playerName}) });
-                
-                const sessionData = docSnap.data();
-                const sessionPlayers = sessionData.allPlayers || [];
-                const isDuplicate = sessionPlayers.some(p => p.name.toLowerCase() === playerName.toLowerCase());
-                if(!isDuplicate) {
-                    const newPlayer = {id: `guest-${Date.now()}`, name: playerName, totalWins: 0, totalGamesPlayed: 0};
-                    await updateDoc(sessionRef, { allPlayers: arrayUnion(newPlayer) });
-                }
-                
-                subscribeToSession(code);
-            } else {
-                showNotification("Game session not found.", true);
-            }
-        }
-
-        function subscribeToSession(sessionId) {
-            state.currentSessionId = sessionId;
-            if (unsubscribeSession) unsubscribeSession();
-            unsubscribeSession = onSnapshot(doc(sessionsCollection, sessionId), (doc) => {
-                if(doc.exists()) {
-                    updateUIBasedOnState({ id: doc.id, ...doc.data() });
-                } else {
-                    showNotification("Game session has ended.", false);
-                    resetApp();
-                }
-            });
-        }
-        
-        async function leaveSession() {
-            if (!state.currentSession) return;
-            const sessionRef = doc(sessionsCollection, state.currentSession.id);
-            const playerProfile = state.currentSession.participants.find(p => p.userId === userId);
-            
-            if(state.currentSession.participants.length <= 1) {
-                 await deleteDoc(sessionRef);
-            } else {
-                await updateDoc(sessionRef, { participants: arrayRemove(playerProfile) });
-            }
-            resetApp();
-        }
-
-        // Modified addScore function for turn-based advancement
-        function addScore(playerId, score) {
-            if (!state.gameState || !Array.isArray(state.gameState.players) || playerId !== state.gameState.activePlayerId) return;
-            
-            updateGlobalHighScore(state.gameState.gameId, 'highestSingleRoundScore', score, playerId, (current, val) => val > current);
-            
-            const players = state.gameState.players;
-            const playerIndex = players.findIndex(p => p.id === playerId);
-            if (playerIndex === -1 || isNaN(score)) return;
-
-            let newPlayers = JSON.parse(JSON.stringify(players));
-            let player = newPlayers[playerIndex];
-            player.roundScores[state.gameState.round] = (player.roundScores[state.gameState.round] || 0) + score; // Allow multiple inputs per turn
-            player.score += score;
-
-            // Determine the next player
-            const nextPlayerIndex = (playerIndex + 1);
-
-            if (nextPlayerIndex < players.length) {
-                // Advance to the next player
-                const nextPlayerId = players[nextPlayerIndex].id;
-                updateSession({
-                    'currentGame.players': newPlayers,
-                    'currentGame.activePlayerId': nextPlayerId
-                });
-            } else {
-                // Last player has finished their turn, end the round
-                updateSession({ 'currentGame.players': newPlayers }).then(() => endRound());
-            }
-        }
-
-
-        // Modified awardTicket for 'bestOf' games to also advance the active player
-        function awardTicket(winnerId) {
-            if (!state.gameState || !Array.isArray(state.gameState.players) || winnerId !== state.gameState.activePlayerId) return;
-
-            const players = state.gameState.players;
-            const playerIndex = players.findIndex(p => p.id === winnerId);
-            if (playerIndex === -1) return;
-
-            let newPlayers = JSON.parse(JSON.stringify(players));
-            newPlayers[playerIndex].score += 1;
-            newPlayers.forEach(p => p.roundScores[state.gameState.round] = p.id === winnerId ? 1 : 0);
-            
-            // In 'bestOf', the round ends immediately, and we check for a winner
-            const updates = {
-                'currentGame.players': newPlayers,
-                'currentGame.round': increment(1),
-                // Reset to the first player for the next round
-                'currentGame.activePlayerId': newPlayers[0].id 
-            };
-            updateSession(updates).then(() => checkForWinner());
-        }
-        
-        // Modified endRound to reset the active player
-        async function endRound() {
-            if (state.currentSession.currentGame.condition === 'bestOf') return;
-            // When round ends, increment round number and reset active player to the start
-            const firstPlayerId = state.gameState.players[0].id;
-            await updateSession({ 
-                'currentGame.round': increment(1),
-                'currentGame.activePlayerId': firstPlayerId
-            });
-            checkForWinner();
-        }
-
-
-        async function checkForWinner() {
-            if (!state.currentSession.currentGame || !Array.isArray(state.currentSession.currentGame.players)) return;
-            let updates = {};
-            const { players, winningScore, condition, finalRoundMode, isFinalPhase: currentIsFinalPhase, potentialWinnerStreak: currentStreak, lastRoundLeaderId: currentLeader } = state.currentSession.currentGame;
-            let isFinalPhase = currentIsFinalPhase;
-            
-            let isFinished = false;
-
-            if (condition === 'bestOf') {
-                const totalTickets = players.reduce((sum, p) => sum + p.score, 0);
-                if (totalTickets >= winningScore) {
-                    isFinished = true;
-                }
-            } else {
-                if (players.some(p => p.score >= winningScore)) {
-                    if (!isFinalPhase) updates["currentGame.isFinalPhase"] = true;
-                    isFinalPhase = true;
-                }
-                if (isFinalPhase && finalRoundMode) {
-                    const scores = players.map(p => p.score);
-                    const leaderScore = (condition === 'highest') ? Math.max(...scores) : Math.min(...scores);
-                    const leaders = players.filter(p => p.score === leaderScore);
-                    const uniqueLeaderId = leaders.length === 1 ? leaders[0].id : null;
-                    updates["currentGame.potentialWinnerStreak"] = (uniqueLeaderId && uniqueLeaderId === currentLeader) ? currentStreak + 1 : 1;
-                    updates["currentGame.lastRoundLeaderId"] = uniqueLeaderId;
-                    if (updates["currentGame.potentialWinnerStreak"] >= 2 && uniqueLeaderId) isFinished = true;
-                } else if (isFinalPhase) {
-                    isFinished = true;
-                }
-            }
-            
-            if (isFinished) {
-                updates["currentGame.isFinished"] = true;
-            }
-
-            if (Object.keys(updates).length > 0) {
-                await updateSession(updates);
-            }
-        }
-
-        async function triggerEndGame(title) {
-            stopTimer();
-            const { condition, gameId, startTime, round } = state.currentSession.currentGame;
-            const players = [...state.currentSession.currentGame.players];
-            players.sort((a,b) => (condition === 'highest' || condition === 'bestOf') ? b.score - a.score : a.score - b.score);
-            const winner = players[0];
-            const winnerIds = players.filter(p => p.score === winner.score).map(p => p.id);
-            
-            winnerIds.forEach(id => {
-                state.sessionStats.totalWins[id] = (state.sessionStats.totalWins[id] || 0) + 1;
-                if (!state.sessionStats.gameWins[gameId]) state.sessionStats.gameWins[gameId] = {};
-                state.sessionStats.gameWins[gameId][id] = (state.sessionStats.gameWins[gameId][id] || 0) + 1;
-            });
-            
-            // New High Score Checks at the end of a game
-            if (winnerIds.length === 1) { // Only update if there's a single winner
-                const winnerId = winnerIds[0];
-                const gameDuration = Math.round((Date.now() - startTime) / 1000);
-                updateGlobalHighScore(gameId, 'quickestVictory', gameDuration, winnerId, (current, val) => val < current);
-                updateGlobalHighScore(gameId, 'fewestRounds', round, winnerId, (current, val) => val < current);
-                updateGlobalHighScore(gameId, 'highestWinningScore', winner.score, winnerId, (current, val) => val > current);
-                if (players.length > 1) {
-                    const runnerUpScore = players[1].score;
-                    const margin = Math.abs(winner.score - runnerUpScore);
-                    updateGlobalHighScore(gameId, 'mostDecisiveVictory', margin, winnerId, (current, val) => val > current);
-                }
-            }
-            
-            const batch = writeBatch(db);
-            const gameDataRef = doc(gamesCollection, gameId);
-            winnerIds.forEach(id => batch.update(gameDataRef, {[`winCounts.${id}`]: increment(1)}));
-            for(const player of players) {
-                const playerRef = doc(playersCollection, player.id);
-                batch.update(playerRef, { totalGamesPlayed: increment(1), totalWins: winnerIds.includes(player.id) ? increment(1) : increment(0) });
-            }
-            await batch.commit();
-            
-            endGameTitle.textContent = title;
-            renderFinalScores(players, condition);
-            gameScreen.classList.add('hidden');
-            endGameModal.classList.remove('hidden');
-
-            state.endGameTimeout = setTimeout(() => {
-                if (!endGameModal.classList.contains('hidden')) {
-                    updateSession({ currentGame: null });
-                }
-            }, 10000);
-        }
-        
-        async function updateGlobalHighScore(gameId, category, value, playerId, comparison) {
-            if (!gameId || !category || value === undefined || !playerId || !comparison) return;
-
-            const statRef = doc(gameStatsCollection, gameId);
-            const docSnap = await getDoc(statRef);
-
-            if (docSnap.exists()) {
-                const data = docSnap.data();
-                const currentRecord = data[category];
-                if (!currentRecord || comparison(currentRecord.value, value)) {
-                    const playerName = state.players.find(p => p.id === playerId)?.name || 'Unknown';
-                    await updateDoc(statRef, {
-                        [category]: { value, playerId, playerName, date: new Date().toISOString() }
-                    });
-                }
-            } else {
-                 const playerName = state.players.find(p => p.id === playerId)?.name || 'Unknown';
-                 await setDoc(statRef, {
-                    [category]: { value, playerId, playerName, date: new Date().toISOString() }
-                });
-            }
-        }
-
-        function populateHighScoresGameSelect() {
-            highScoresGameSelect.innerHTML = '<option value="">-- Select a Game --</option>';
-            state.games.forEach(game => {
-                const option = document.createElement('option');
-                option.value = game.id;
-                option.textContent = game.name;
-                highScoresGameSelect.appendChild(option);
-            });
-            const lastPlayedId = localStorage.getItem('lastPlayedGameId');
-            if(lastPlayedId && state.games.some(g => g.id === lastPlayedId)) {
-                highScoresGameSelect.value = lastPlayedId;
-                renderHighScores(lastPlayedId);
-            }
-        }
-
-        async function renderHighScores(gameId) {
-            if (!gameId) {
-                highScoresContent.innerHTML = '<p class="text-center text-gray-400">Select a game to see its records.</p>';
-                return;
-            }
-            highScoresContent.innerHTML = '<div class="loader ease-linear rounded-full border-4 border-t-4 border-gray-200 h-12 w-12 mx-auto"></div>';
-            
-            const statRef = doc(gameStatsCollection, gameId);
-            const docSnap = await getDoc(statRef);
-
-            if (docSnap.exists()) {
-                const data = docSnap.data();
-                const scoreCategories = [
-                    { key: 'quickestVictory', title: 'Quickest Victory', unit: 's', formatter: val => `${val} seconds` },
-                    { key: 'fewestRounds', title: 'Fewest Rounds to Win', unit: ' rounds' },
-                    { key: 'highestWinningScore', title: 'Highest Winning Score', unit: ' pts' },
-                    { key: 'highestSingleRoundScore', title: 'Highest Score in One Round', unit: ' pts' },
-                    { key: 'mostDecisiveVictory', title: 'Most Decisive Victory', unit: ' pt margin' }
-                ];
-
-                highScoresContent.innerHTML = '';
-                scoreCategories.forEach(cat => {
-                    const record = data[cat.key];
-                    const div = document.createElement('div');
-                    div.className = 'bg-gray-700 p-3 rounded-lg';
-                    if (record) {
-                        div.innerHTML = `
-                            <p class="text-sm font-bold text-teal-400">${cat.title}</p>
-                            <div class="flex justify-between items-baseline">
-                                <span class="text-2xl font-bold">${record.value}${cat.unit || ''}</span>
-                                <span class="text-right">
-                                    <span class="font-semibold">${record.playerName}</span>
-                                    <br>
-                                    <span class="text-xs text-gray-400">${new Date(record.date).toLocaleDateString()}</span>
-                                </span>
-                            </div>
-                        `;
-                    } else {
-                         div.innerHTML = `<p class="text-sm font-bold text-teal-400">${cat.title}</p><p class="text-gray-400">No record set yet.</p>`;
-                    }
-                    highScoresContent.appendChild(div);
-                });
-
-            } else {
-                highScoresContent.innerHTML = '<p class="text-center text-gray-400">No high scores recorded for this game yet.</p>';
-            }
-        }
-
-
-        async function updateSession(updates) {
-            if (!state.currentSession) return;
-            const sessionRef = doc(sessionsCollection, state.currentSession.id);
-            await updateDoc(sessionRef, updates);
-        }
-
-        function startNewSession() {
-            state.sessionStats = { totalWins: {}, gameWins: {} };
-            renderSessionLeaderboard();
-            showNotification("New session started!");
-        }
-        
-        // MODIFIED: saveGame now handles both creating and updating games
-        async function saveGame() {
-            const name = gameNameInput.value.trim();
-            const winningScore = parseInt(gameScoreInput.value, 10);
-            if (!name || isNaN(winningScore) || winningScore <= 0) {
-                showNotification('Please provide a valid name and winning score.', true);
-                return;
-            }
-            const gameData = {
-                name,
-                winningScore,
-                description: gameDescriptionInput.value.trim(),
-                imageUrl: gameImageUrlInput.value.trim(),
-                condition: gameConditionSelect.value,
-                finalRoundMode: finalRoundModeCheckbox.checked
-            };
-
-            try {
-                if (editingGameId) {
-                    // Update existing game
-                    const gameRef = doc(gamesCollection, editingGameId);
-                    await updateDoc(gameRef, gameData);
-                    showNotification("Game updated successfully!");
-                } else {
-                    // Add new game
-                    gameData.winCounts = {}; // Only add winCounts for new games
-                    await addDoc(gamesCollection, gameData);
-                    showNotification("Game added successfully!");
-                }
-                clearGameForm();
-            } catch (error) {
-                console.error("Error saving game:", error);
-                showNotification('Error: Could not save game.', true);
-            }
-        }
-
-        // NEW: Function to clear the game editor form
-        function clearGameForm() {
-            editingGameId = null;
-            gameFormTitle.textContent = "Add a New Game";
-            saveGameBtn.textContent = "Add Game";
-            gameNameInput.value = '';
-            gameDescriptionInput.value = '';
-            gameImageUrlInput.value = '';
-            gameScoreInput.value = '';
-            gameConditionSelect.value = 'highest';
-            finalRoundModeCheckbox.checked = false;
-            gameNameInput.focus();
-        }
-        
-        // NEW: Function to populate the form for editing
-        function editGame(gameId) {
-            const game = state.games.find(g => g.id === gameId);
-            if (!game) return;
-
-            editingGameId = gameId;
-            gameFormTitle.textContent = `Editing: ${game.name}`;
-            saveGameBtn.textContent = "Save Changes";
-
-            gameNameInput.value = game.name || '';
-            gameDescriptionInput.value = game.description || '';
-            gameImageUrlInput.value = game.imageUrl || '';
-            gameScoreInput.value = game.winningScore || '';
-            gameConditionSelect.value = game.condition || 'highest';
-            finalRoundModeCheckbox.checked = game.finalRoundMode || false;
-        }
-
-        // NEW: Function to populate the form for duplicating
-        function duplicateGame(gameId) {
-            const game = state.games.find(g => g.id === gameId);
-            if (!game) return;
-            
-            clearGameForm(); // Clear form and set editingGameId to null
-
-            gameFormTitle.textContent = "Duplicate Game";
-            saveGameBtn.textContent = "Add Game";
-
-            gameNameInput.value = `${game.name} (Copy)`;
-            gameDescriptionInput.value = game.description || '';
-            gameImageUrlInput.value = game.imageUrl || '';
-            gameScoreInput.value = game.winningScore || '';
-            gameConditionSelect.value = game.condition || 'highest';
-            finalRoundModeCheckbox.checked = game.finalRoundMode || false;
-        }
-
-
-        async function addPlayer(name) {
-            const playerName = name || playerNameInput.value.trim();
-            if (!playerName) return;
-            
-            const isDuplicate = state.players.some(p => p.name.toLowerCase() === playerName.toLowerCase());
-            if (isDuplicate) {
-                 if (!name) showNotification("Player with this name already exists.", true);
-                 return;
-            }
-
-            try { 
-                const newPlayerDoc = await addDoc(playersCollection, { name: playerName, totalWins: 0, totalGamesPlayed: 0 }); 
-                if (!name) playerNameInput.value = ''; 
-                if(state.currentSession) {
-                    await updateDoc(doc(sessionsCollection, state.currentSession.id), { allPlayers: arrayUnion({id: newPlayerDoc.id, name: playerName, totalWins: 0, totalGamesPlayed: 0}) });
-                }
-            } 
-            catch (error) { showNotification('Error: Could not add player.', true); }
-        }
-        
-        async function deleteGame(gameId) { await deleteDoc(doc(gamesCollection, gameId)); }
-        async function deletePlayer(playerId) { await deleteDoc(doc(playersCollection, playerId)); }
-        
-        // MODIFIED: startGame to include the expanded game data model
-        function startGame() {
-            const selectedGameId = state.currentSession.selectedGameId;
-            const selectedPlayerIds = state.currentSession.lobbySelectedPlayerIds;
-            if (!selectedGameId || selectedPlayerIds.length < 1) { showNotification("Please select a game and at least one player.", true); return; }
-            const gameToPlay = state.games.find(g => g.id === selectedGameId);
-            localStorage.setItem('lastPlayedGameId', selectedGameId);
-            const initialGameState = {
-                gameId: gameToPlay.id,
-                name: gameToPlay.name,
-                winningScore: gameToPlay.winningScore,
-                condition: gameToPlay.condition,
-                finalRoundMode: gameToPlay.finalRoundMode,
-                // description and imageUrl are part of the base game data, not the live game state
-                round: 1, 
-                startTime: Date.now(),
-                players: selectedPlayerIds.map(id => ({ id, score: 0, roundScores: {} })),
-                isFinalPhase: false, isFinished: false,
-                potentialWinnerStreak: 0, lastRoundLeaderId: null,
-                activePlayerId: selectedPlayerIds[0] // Set the first player as active
-            };
-            updateSession({ currentGame: initialGameState });
-        }
-        
-        function renderFinalScores(players, condition) {
-            finalScores.innerHTML = '';
-            const winnerScore = players[0].score;
-            players.forEach(player => {
-                const playerInfo = state.players.find(p => p.id === player.id);
-                if (!playerInfo) return;
-                const p = document.createElement('p');
-                p.className = 'text-lg p-2 rounded-md';
-                let highlightClass = '';
-                if ((condition === 'highest' || condition === 'bestOf') && player.score === winnerScore) highlightClass = 'bg-green-500 text-white font-bold';
-                else if (condition === 'lowest') {
-                    if (player.score === winnerScore) highlightClass = 'bg-green-500 text-white font-bold';
-                    const maxScore = Math.max(...players.map(p => p.score));
-                    if (player.score === maxScore && maxScore !== winnerScore) highlightClass = 'bg-red-500 text-white font-bold';
-                }
-                p.className += ` ${highlightClass}`;
-                p.textContent = `${playerInfo.name}: ${player.score} points`;
-                finalScores.appendChild(p);
-            });
-        }
-
-        function startTimer() { if (state.timerInterval) clearInterval(state.timerInterval); state.timerInterval = setInterval(() => { const elapsed = Date.now() - state.startTime; const seconds = Math.floor((elapsed / 1000) % 60).toString().padStart(2, '0'); const minutes = Math.floor((elapsed / (1000 * 60)) % 60).toString().padStart(2, '0'); const hours = Math.floor((elapsed / (1000 * 60 * 60)) % 24).toString().padStart(2, '0'); timerDisplay.textContent = `${hours}:${minutes}:${seconds}`; }, 1000); }
-        function stopTimer() { clearInterval(state.timerInterval); state.timerInterval = null; }
-
-        function resetApp() {
-            stopTimer();
-            if (unsubscribeSession) { unsubscribeSession(); unsubscribeSession = null; }
-            state.currentGame = null; state.gameState = null; state.currentSession = null;
-            setupScreen.classList.remove('hidden');
-            lobbyScreen.classList.add('hidden');
-            gameScreen.classList.add('hidden');
-        }
-
-        function showNotification(message, isError = false, duration = 3000) {
-            notification.textContent = message;
-            notification.classList.toggle('bg-red-600', isError);
-            notification.classList.toggle('bg-green-600', !isError);
-            notification.classList.remove('opacity-0');
-            setTimeout(() => {
-                notification.classList.add('opacity-0');
-            }, duration);
-        }
-
-        let draggedItem = null;
-        let touchStartY = 0;
-        function handleDragStart(e) { draggedItem = e.target; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', e.target.dataset.id); setTimeout(() => e.target.classList.add('dragging'), 0); }
-        function handleDragEnd(e) { if(draggedItem) draggedItem.classList.remove('dragging'); document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over')); }
-        function handleDragOver(e) { e.preventDefault(); const afterElement = getDragAfterElement(lobbySelectedPlayers, e.clientY); document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over')); if (afterElement) afterElement.classList.add('drag-over'); }
-        function getDragAfterElement(container, y) { const draggableElements = [...container.querySelectorAll('.player-list-item:not(.dragging)')]; return draggableElements.reduce((closest, child) => { const box = child.getBoundingClientRect(); const offset = y - box.top - box.height / 2; if (offset < 0 && offset > closest.offset) { return { offset: offset, element: child }; } else { return closest; } }, { offset: Number.NEGATIVE_INFINITY }).element; }
-        function handleDrop(e) { e.preventDefault(); if(!draggedItem) return; const id = draggedItem.dataset.id; const fromIndex = state.currentSession.lobbySelectedPlayerIds.indexOf(id); const afterElement = getDragAfterElement(lobbySelectedPlayers, e.changedTouches ? e.changedTouches[0].clientY : e.clientY); const toIndex = afterElement ? state.currentSession.lobbySelectedPlayerIds.indexOf(afterElement.dataset.id) : state.currentSession.lobbySelectedPlayerIds.length; const item = state.currentSession.lobbySelectedPlayerIds.splice(fromIndex, 1)[0]; state.currentSession.lobbySelectedPlayerIds.splice(toIndex, 0, item); updateSession({ lobbySelectedPlayerIds: state.currentSession.lobbySelectedPlayerIds }); }
-        function handleTouchStart(e) { const target = e.target.closest('.player-list-item'); if (!target) return; draggedItem = target; touchStartY = e.touches[0].clientY; draggedItem.classList.add('dragging'); e.preventDefault();}
-        function handleTouchMove(e) { if (!draggedItem) return; e.preventDefault(); const y = e.touches[0].clientY; draggedItem.style.transform = `translateY(${y - touchStartY}px)`; const afterElement = getDragAfterElement(lobbySelectedPlayers, y); document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over')); if (afterElement) afterElement.classList.add('drag-over');}
-        function handleTouchEnd(e) { if (!draggedItem) return; draggedItem.classList.remove('dragging'); draggedItem.style.transform = ''; handleDrop(e); draggedItem = null;}
-
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js')
-                    .then(reg => console.log('Service worker registered.', reg))
-                    .catch(err => console.log('Service worker registration failed: ', err));
-            });
-        }
-    </script>
+    <script type="module" src="app.js"></script>
 </body>
 </html>
-```
